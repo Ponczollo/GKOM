@@ -225,6 +225,27 @@ class MainGame:
                 self.grappling_hook.on_left_click(self.window, x, y)
         self._left_mouse_pressed = left_pressed
 
+    def movement_calculation(self, frametime: float) -> None:
+        next_x = self.player.pos_x + self.player.move_vector.x * frametime
+        if self.position_is_clear(next_x, self.player.pos_y):
+            self.player.pos_x = next_x
+        else:
+            self.player.move_vector.x = 0.0
+
+        next_y = self.player.pos_y + self.player.move_vector.y * frametime
+        if self.position_is_clear(self.player.pos_x, next_y):
+            self.player.pos_y = next_y
+        else:
+            self.player.move_vector.y = 0.0
+
+    def position_is_clear(self, pos_x: float, pos_y: float) -> bool:
+        """ Check if player/other entity doesnt collide with game objects """
+        return not any(
+            abs(pos_x - game_object.pos_x) < self.player.half_x + game_object.half_x
+            and abs(pos_y - game_object.pos_y) < self.player.half_y + game_object.half_y
+            for game_object in self.objects
+        )
+
     def handle_interactions(self) -> None:
         """ Non-movement gameplay events - pickups, enemies collisions etc. """
         ...
