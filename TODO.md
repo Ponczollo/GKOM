@@ -1,3 +1,5 @@
 - dodanie dążenia do bazowej prędkości gracza, tak żeby po wjechaniu w ścianę nie trzeba było nabierać prędkości od zera przez kotwiczkowanie
 - do tej samej prędkości gracz powinien zwalniać tak żeby trzeba było wymusić kotwiczkowanie
 - kotwiczkowanie
+- modele, jak wczytywać, czy sie wyświetla itd.
+- generowanie mapy, przeszkód, barier (te z boku)
