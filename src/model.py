@@ -14,12 +14,19 @@ class Model:
     @classmethod
     def unit_cube(cls) -> "Model":
         """Return a cube centred on X/Y with its base at Z = 0."""
+        return cls.cuboid(1.0, 1.0, 1.0)
+
+    @classmethod
+    def cuboid(cls, width: float, depth: float, height: float) -> "Model":
+        """Return a cuboid centred on X/Y with its base at Z = 0."""
+        half_width = width / 2
+        half_depth = depth / 2
         return cls(
             vertices=(
-                (-0.5, -0.5, 0.0), (0.5, -0.5, 0.0),
-                (0.5, -0.5, 1.0), (-0.5, -0.5, 1.0),
-                (-0.5, 0.5, 0.0), (0.5, 0.5, 0.0),
-                (0.5, 0.5, 1.0), (-0.5, 0.5, 1.0),
+                (-half_width, -half_depth, 0.0), (half_width, -half_depth, 0.0),
+                (half_width, -half_depth, height), (-half_width, -half_depth, height),
+                (-half_width, half_depth, 0.0), (half_width, half_depth, 0.0),
+                (half_width, half_depth, height), (-half_width, half_depth, height),
             ),
             faces=(
                 ((0, 3, 2, 1), 0.65), ((4, 5, 6, 7), 0.85),

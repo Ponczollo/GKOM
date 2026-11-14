@@ -22,12 +22,17 @@ VIEW_HALF_HEIGHT = 9.0
 CAMERA_DISTANCE = 12.0
 CAMERA_HEIGHT = 12.5
 OBSTACLE_POSITIONS = [(-3, 4), (2, 7), (-4, 11), (3, 15), (-2, 19)]
+WALL_X_POSITIONS = (-10.0, 10.0)
+WALL_THICKNESS = 1.0
+WALL_HEIGHT = 1.0
+WALL_VISIBLE_LENGTH = 60.0
 
 
 class MainGame:
 
     player: Player
     objects: list[BaseEntity]
+    walls: list[BaseEntity]
 
     def __init__(self) -> None:
         self.window = None
@@ -84,6 +89,16 @@ class MainGame:
             BaseEntity(pos_x=x, pos_y=y, model=cube_model)
             for x, y in OBSTACLE_POSITIONS
         ]
+        wall_model = Model.cuboid(WALL_THICKNESS, WALL_VISIBLE_LENGTH, WALL_HEIGHT)
+        self.walls = [
+            BaseEntity(
+                pos_x=x,
+                model=wall_model,
+                half_x=WALL_THICKNESS / 2,
+                half_y=WALL_VISIBLE_LENGTH / 2,
+            )
+            for x in WALL_X_POSITIONS
+        ]
 
     def handle_movement(self, frametime: float) -> None:
         """ Also handles inputs """
@@ -119,12 +134,20 @@ class MainGame:
             self.player.move_vector.y = 0.0
 
     def position_is_clear(self, pos_x: float, pos_y: float) -> bool:
-        """ Check if player/other entity doesnt collide with game objects """
-        return not any(
+        # check walls
+        left_wall, right_wall = WALL_X_POSITIONS
+        wall_half_width = WALL_THICKNESS / 2
+        within_walls = (
+            pos_x - self.player.half_x >= left_wall + wall_half_width
+            and pos_x + self.player.half_x <= right_wall - wall_half_width
+        )
+        # check other obstacles
+        avoids_obstacles = not any(
             abs(pos_x - game_object.pos_x) < self.player.half_x + game_object.half_x
             and abs(pos_y - game_object.pos_y) < self.player.half_y + game_object.half_y
             for game_object in self.objects
         )
+        return within_walls and avoids_obstacles
 
     def handle_interactions(self) -> None:
         """ Non-movement gameplay events - pickups, enemies collisions etc. """
@@ -163,6 +186,9 @@ class MainGame:
         self.render_setup()
 
         self._draw_ground(self.player.pos_y)
+        for wall in self.walls:
+            wall.pos_y = self.player.pos_y
+            self.renderer.draw(wall, (0.45, 0.45, 0.45))
         for game_object in self.objects:
             self.renderer.draw(game_object, (0.20, 0.48, 0.85))
         self.renderer.draw(self.player, (1.0, 0.35, 0.08))
