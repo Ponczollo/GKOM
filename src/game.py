@@ -2,6 +2,7 @@
 
 import logging
 import time
+from random import Random
 
 import glfw
 from OpenGL import GL, GLU
@@ -21,11 +22,57 @@ TURN_SPEED = 120.0  # degrees per second
 VIEW_HALF_HEIGHT = 9.0
 CAMERA_DISTANCE = 12.0
 CAMERA_HEIGHT = 12.5
-OBSTACLE_POSITIONS = [(-3, 4), (2, 7), (-4, 11), (3, 15), (-2, 19)]
 WALL_X_POSITIONS = (-10.0, 10.0)
 WALL_THICKNESS = 1.0
 WALL_HEIGHT = 1.0
 WALL_VISIBLE_LENGTH = 60.0
+STATIC_OBSTACLE_COUNT = 30
+STATIC_OBSTACLE_FIRST_Y = 4.0
+STATIC_OBSTACLE_CHUNK_LENGTH = 100.0
+STATIC_OBSTACLE_LOOKAHEAD = 100.0
+
+
+def generate_static_obstacles(
+    model: Model,
+    count: int,
+    minimum_y: float,
+    maximum_y: float,
+    rng: Random | None = None,
+    existing_obstacles: list[BaseEntity] | None = None,
+) -> list[BaseEntity]:
+    """Generate non-moving cube obstacles in the supplied Y-range."""
+    rng = rng or Random()
+    obstacle_half_x = max(abs(vertex[0]) for vertex in model.vertices)
+    obstacle_half_y = max(abs(vertex[1]) for vertex in model.vertices)
+    left_wall, right_wall = WALL_X_POSITIONS
+    minimum_x = left_wall + WALL_THICKNESS / 2 + obstacle_half_x
+    maximum_x = right_wall - WALL_THICKNESS / 2 - obstacle_half_x
+    obstacles: list[BaseEntity] = []
+    occupied_obstacles = list(existing_obstacles or [])
+
+    for _ in range(count):
+        for _ in range(100):
+            pos_x = rng.uniform(minimum_x, maximum_x)
+            pos_y = rng.uniform(minimum_y, maximum_y)
+            if all(
+                abs(pos_x - obstacle.pos_x) >= obstacle_half_x + obstacle.half_x
+                or abs(pos_y - obstacle.pos_y) >= obstacle_half_y + obstacle.half_y
+                for obstacle in occupied_obstacles
+            ):
+                obstacle = BaseEntity(
+                    pos_x=pos_x,
+                    pos_y=pos_y,
+                    model=model,
+                    half_x=obstacle_half_x,
+                    half_y=obstacle_half_y,
+                )
+                obstacles.append(obstacle)
+                occupied_obstacles.append(obstacle)
+                break
+        else:
+            raise RuntimeError("Could not place a non-overlapping static obstacle.")
+
+    return obstacles
 
 
 class MainGame:
@@ -33,6 +80,9 @@ class MainGame:
     player: Player
     objects: list[BaseEntity]
     walls: list[BaseEntity]
+    obstacle_model: Model
+    obstacle_rng: Random
+    next_static_obstacle_y: float
 
     def __init__(self) -> None:
         self.window = None
@@ -83,12 +133,13 @@ class MainGame:
         GL.glEnable(GL.GL_DEPTH_TEST)
         GL.glClearColor(0.55, 0.72, 0.88, 1.0)
 
-        cube_model = Model.unit_cube()
-        self.player = Player(move_vector=Vector2(0.0, FORWARD_SPEED), model=cube_model)
-        self.objects = [
-            BaseEntity(pos_x=x, pos_y=y, model=cube_model)
-            for x, y in OBSTACLE_POSITIONS
-        ]
+        player_model = Model.unit_cube()
+        self.obstacle_model = Model.unit_cube(2)
+        self.player = Player(move_vector=Vector2(0.0, FORWARD_SPEED), model=player_model)
+        self.objects = []
+        self.obstacle_rng = Random()
+        self.next_static_obstacle_y = STATIC_OBSTACLE_FIRST_Y
+        self._generate_obstacles_ahead()
         wall_model = Model.cuboid(WALL_THICKNESS, WALL_VISIBLE_LENGTH, WALL_HEIGHT)
         self.walls = [
             BaseEntity(
@@ -115,10 +166,27 @@ class MainGame:
             self.player.move_vector.turn(-TURN_SPEED * frametime)
 
         self.movement_calculation(frametime)
+        self._generate_obstacles_ahead()
 
         if glfw.get_key(self.window, glfw.KEY_R) == glfw.PRESS:
             self.player.pos_x = 0.0
             self.player.pos_y = 0.0
+
+    def _generate_obstacles_ahead(self) -> None:
+        generation_limit = self.player.pos_y + STATIC_OBSTACLE_LOOKAHEAD
+        while self.next_static_obstacle_y < generation_limit:
+            next_chunk_y = self.next_static_obstacle_y + STATIC_OBSTACLE_CHUNK_LENGTH
+            self.objects.extend(
+                generate_static_obstacles(
+                    self.obstacle_model,
+                    STATIC_OBSTACLE_COUNT,
+                    self.next_static_obstacle_y,
+                    next_chunk_y,
+                    self.obstacle_rng,
+                    self.objects,
+                )
+            )
+            self.next_static_obstacle_y = next_chunk_y
 
     def movement_calculation(self, frametime: float) -> None:
         next_x = self.player.pos_x + self.player.move_vector.x * frametime

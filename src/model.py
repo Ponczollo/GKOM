@@ -12,9 +12,9 @@ class Model:
     faces: tuple[Face, ...]
 
     @classmethod
-    def unit_cube(cls) -> "Model":
+    def unit_cube(cls, size: int = 1, *, height: int = 1) -> "Model":
         """Return a cube centred on X/Y with its base at Z = 0."""
-        return cls.cuboid(1.0, 1.0, 1.0)
+        return cls.cuboid(size, size, height)
 
     @classmethod
     def cuboid(cls, width: float, depth: float, height: float) -> "Model":
