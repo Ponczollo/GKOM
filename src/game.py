@@ -246,6 +246,20 @@ class MainGame:
             for game_object in self.objects
         )
 
+    def handle_mouse_input(self) -> None:
+        assert self.window is not None
+
+        left_pressed = glfw.get_mouse_button(self.window, glfw.MOUSE_BUTTON_LEFT) == glfw.PRESS
+        if left_pressed and not self._left_mouse_pressed:
+            x, y = glfw.get_cursor_pos(self.window)
+            width, height = glfw.get_window_size(self.window)
+            if 0 <= x <= width and 0 <= y <= height:
+                self.on_left_click(x, y)
+        self._left_mouse_pressed = left_pressed
+
+    def on_left_click(self, x: float, y: float) -> None:
+        print(f"click ({x}, {y})")
+
     def handle_interactions(self) -> None:
         """ Non-movement gameplay events - pickups, enemies collisions etc. """
         ...
