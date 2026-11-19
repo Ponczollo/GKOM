@@ -1,6 +1,6 @@
 # Post-apocalyptic car wreck (Z-up, facing +Y, base at Z = 0)
 # UV-mapped to assets/textures/car_wreck.png atlas: rusty metal chassis/hood/ajar door,
-# black wheels w/ hubcaps, weathered blue cabin w/ cracked windows, oiled metal engine,
+# black wheels w/ hubcaps, rusty cabin w/ cracked dark windows, oiled metal engine,
 # riveted hazard scrap armor, and charred iron spiked ram bumper.
 
 o WreckChassis
