@@ -1,0 +1,10 @@
+[project]
+name = "gkom"
+version = "0.1.0"
+requires-python = ">=3.10"
+dependencies = [
+    "glfw>=2.6,<3",
+    "numpy>=2.2.6",
+    "pillow>=12.3.0",
+    "pyopengl>=3.1,<4",
+]
