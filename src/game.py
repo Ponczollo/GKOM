@@ -226,20 +226,42 @@ class MainGame:
         self._left_mouse_pressed = left_pressed
 
     def movement_calculation(self, frametime: float) -> None:
+        swing_step = self.grappling_hook.compute_swing_step(frametime)
+        if swing_step is not None:
+            next_x, next_y, next_vx, next_vy = swing_step
+            if self.position_is_clear(next_x, next_y):
+                self.player.pos_x = next_x
+                self.player.pos_y = next_y
+                self.player.move_vector.x = next_vx
+                self.player.move_vector.y = next_vy
+                return
+
         next_x = self.player.pos_x + self.player.move_vector.x * frametime
-        if self.position_is_clear(next_x, self.player.pos_y):
+        x_clear = self.position_is_clear(next_x, self.player.pos_y)
+        if x_clear:
             self.player.pos_x = next_x
         else:
             self.player.move_vector.x = 0.0
+            self.player.move_vector.y *= HIT_SPEED_FACTOR
 
         next_y = self.player.pos_y + self.player.move_vector.y * frametime
         if self.position_is_clear(self.player.pos_x, next_y):
             self.player.pos_y = next_y
         else:
             self.player.move_vector.y = 0.0
+            self.player.move_vector.x *= HIT_SPEED_FACTOR
+
+        # Recover northward motion only when stopped or blocked by a side wall
+        if (not x_clear or self.player.move_vector.length < 1e-6) and self.player.move_vector.y < FORWARD_SPEED:
+            self.player.move_vector.y = FORWARD_SPEED
 
     def position_is_clear(self, pos_x: float, pos_y: float) -> bool:
-        """ Check if player/other entity doesnt collide with game objects """
+        """ Check if player/other entity doesnt collide with game objects or walls """
+        if any(
+            abs(pos_x - wall.pos_x) < self.player.half_x + wall.half_x
+            for wall in self.walls
+        ):
+            return False
         return not any(
             abs(pos_x - game_object.pos_x) < self.player.half_x + game_object.half_x
             and abs(pos_y - game_object.pos_y) < self.player.half_y + game_object.half_y
@@ -254,11 +276,8 @@ class MainGame:
             x, y = glfw.get_cursor_pos(self.window)
             width, height = glfw.get_window_size(self.window)
             if 0 <= x <= width and 0 <= y <= height:
-                self.on_left_click(x, y)
+                self.grappling_hook.on_left_click(self.window, x, y)
         self._left_mouse_pressed = left_pressed
-
-    def on_left_click(self, x: float, y: float) -> None:
-        print(f"click ({x}, {y})")
 
     def handle_interactions(self) -> None:
         """ Non-movement gameplay events - pickups, enemies collisions etc. """
