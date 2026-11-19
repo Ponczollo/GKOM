@@ -2,6 +2,7 @@
 
 import logging
 from pathlib import Path
+import random
 import signal
 import time
 
@@ -129,7 +130,12 @@ class MainGame:
 
         self.player = Player(move_vector=Vector2(0.0, FORWARD_SPEED), model=player_model)
         self.objects = [
-            BaseEntity(pos_x=x, pos_y=y, model=obstacle_model)
+            BaseEntity(
+                pos_x=x,
+                pos_y=y,
+                model=obstacle_model,
+                model_rotation=random.uniform(0.0, 360.0),
+            )
             for x, y in OBSTACLE_POSITIONS
         ]
         self.walls = [
