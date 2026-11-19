@@ -122,7 +122,7 @@ class MainGame:
         )
         obstacle_model = Model.from_obj(
             ASSETS_DIR / "models" / "car_wreck.obj",
-            texture_path=ASSETS_DIR / "textures" / "rusty_metal.png",
+            texture_path=ASSETS_DIR / "textures" / "car_wreck.png",
         )
         wall_model = Model.box(WALL_HALF_X * 2, WALL_HALF_LENGTH * 2, WALL_HEIGHT)
         self.models = [player_model, obstacle_model, wall_model]
