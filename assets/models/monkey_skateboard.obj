@@ -1,5 +1,5 @@
 # Low-poly monkey on skateboard modeled after concept art (Z-up, facing +Y, base Z = 0)
-# UV-mapped to assets/textures/monkey_fur.png atlas: dark fur, peach skin/face/chest,
+# UV-mapped to assets/textures/monkey.png atlas: dark fur, peach skin/face/chest,
 # red headband + back knot tails, olive military backpack + straps, skateboard w/ red front wheels.
 
 o SkateboardDeck

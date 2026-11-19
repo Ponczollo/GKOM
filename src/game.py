@@ -118,7 +118,7 @@ class MainGame:
 
         player_model = Model.from_obj(
             ASSETS_DIR / "models" / "monkey_skateboard.obj",
-            texture_path=ASSETS_DIR / "textures" / "monkey_fur.png",
+            texture_path=ASSETS_DIR / "textures" / "monkey.png",
         )
         obstacle_model = Model.from_obj(
             ASSETS_DIR / "models" / "car_wreck.obj",
