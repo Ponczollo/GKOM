@@ -32,6 +32,7 @@ class MainGame:
     def __init__(self) -> None:
         self.window = None
         self.renderer = Renderer()
+        self._left_mouse_pressed = False
 
     def run(self) -> None:
         self.initialize()
@@ -47,6 +48,7 @@ class MainGame:
 
                 glfw.poll_events()
                 self.handle_movement(frametime)
+                self.handle_mouse_input()
                 self.handle_interactions()
                 render_start = time.monotonic()
                 self.render()
@@ -125,6 +127,20 @@ class MainGame:
             and abs(pos_y - game_object.pos_y) < self.player.half_y + game_object.half_y
             for game_object in self.objects
         )
+
+    def handle_mouse_input(self) -> None:
+        assert self.window is not None
+
+        left_pressed = glfw.get_mouse_button(self.window, glfw.MOUSE_BUTTON_LEFT) == glfw.PRESS
+        if left_pressed and not self._left_mouse_pressed:
+            x, y = glfw.get_cursor_pos(self.window)
+            width, height = glfw.get_window_size(self.window)
+            if 0 <= x <= width and 0 <= y <= height:
+                self.on_left_click(x, y)
+        self._left_mouse_pressed = left_pressed
+
+    def on_left_click(self, x: float, y: float) -> None:
+        print(f"click ({x}, {y})")
 
     def handle_interactions(self) -> None:
         """ Non-movement gameplay events - pickups, enemies collisions etc. """
