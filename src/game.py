@@ -1,12 +1,14 @@
 """Main game loop and OpenGL scene setup."""
 
 import logging
+import signal
 import time
 
 import glfw
 from OpenGL import GL, GLU
 
 from src.base_entity import BaseEntity
+from src.grappling_hook import GrapplingHook
 from src.model import Model
 from src.player import Player
 from src.renderer import Renderer
@@ -17,31 +19,51 @@ logger = logging.getLogger(__name__)
 
 WIDTH, HEIGHT = 1000, 700
 FORWARD_SPEED = 3.0
+HIT_SPEED_FACTOR = 0.5
 TURN_SPEED = 120.0  # degrees per second
 VIEW_HALF_HEIGHT = 9.0
 CAMERA_DISTANCE = 12.0
 CAMERA_HEIGHT = 12.5
 OBSTACLE_POSITIONS = [(-3, 4), (2, 7), (-4, 11), (3, 15), (-2, 19)]
+WALL_X = 7.0
+WALL_HALF_X = 0.5
+WALL_HEIGHT = 1.5
+WALL_HALF_LENGTH = 30.0
+WALL_COLOR = (0.45, 0.45, 0.48)
 
 
 class MainGame:
 
     player: Player
     objects: list[BaseEntity]
+    walls: list[BaseEntity]
+    grappling_hook: GrapplingHook
 
     def __init__(self) -> None:
         self.window = None
         self.renderer = Renderer()
         self._left_mouse_pressed = False
+        self._stop_requested = False
+
+    def _handle_stop_signal(self, signum: int, frame: object) -> None:
+        if self._stop_requested:
+            raise SystemExit(0)
+        self._stop_requested = True
+        if self.window is not None:
+            glfw.set_window_should_close(self.window, True)
 
     def run(self) -> None:
+        self._stop_requested = False
+        signal.signal(signal.SIGINT, self._handle_stop_signal)
+        signal.signal(signal.SIGTERM, self._handle_stop_signal)
+
         self.initialize()
         assert self.window is not None
         previous_time = glfw.get_time()
         frame_number = 1
 
         try:
-            while not glfw.window_should_close(self.window):
+            while not self._stop_requested and not glfw.window_should_close(self.window):
                 now = glfw.get_time()
                 frametime = now - previous_time
                 previous_time = now
@@ -49,6 +71,7 @@ class MainGame:
                 glfw.poll_events()
                 self.handle_movement(frametime)
                 self.handle_mouse_input()
+                self.grappling_hook.update(frametime)
                 self.handle_interactions()
                 render_start = time.monotonic()
                 self.render()
@@ -81,11 +104,22 @@ class MainGame:
         GL.glClearColor(0.55, 0.72, 0.88, 1.0)
 
         cube_model = Model.unit_cube()
+        wall_model = Model.box(WALL_HALF_X * 2, WALL_HALF_LENGTH * 2, WALL_HEIGHT)
         self.player = Player(move_vector=Vector2(0.0, FORWARD_SPEED), model=cube_model)
         self.objects = [
             BaseEntity(pos_x=x, pos_y=y, model=cube_model)
             for x, y in OBSTACLE_POSITIONS
         ]
+        self.walls = [
+            BaseEntity(pos_x=-WALL_X, pos_y=0.0, model=wall_model, half_x=WALL_HALF_X, half_y=WALL_HALF_LENGTH),
+            BaseEntity(pos_x=WALL_X, pos_y=0.0, model=wall_model, half_x=WALL_HALF_X, half_y=WALL_HALF_LENGTH),
+        ]
+        self.grappling_hook = GrapplingHook(
+            player=self.player,
+            objects=self.objects,
+            walls=self.walls,
+        )
+        self.render_setup()
 
     def handle_movement(self, frametime: float) -> None:
         """ Also handles inputs """
@@ -106,22 +140,46 @@ class MainGame:
         if glfw.get_key(self.window, glfw.KEY_R) == glfw.PRESS:
             self.player.pos_x = 0.0
             self.player.pos_y = 0.0
+            self.player.move_vector = Vector2(0.0, FORWARD_SPEED)
+            self.grappling_hook.reset()
 
     def movement_calculation(self, frametime: float) -> None:
+        swing_step = self.grappling_hook.compute_swing_step(frametime)
+        if swing_step is not None:
+            next_x, next_y, next_vx, next_vy = swing_step
+            if self.position_is_clear(next_x, next_y):
+                self.player.pos_x = next_x
+                self.player.pos_y = next_y
+                self.player.move_vector.x = next_vx
+                self.player.move_vector.y = next_vy
+                return
+
         next_x = self.player.pos_x + self.player.move_vector.x * frametime
-        if self.position_is_clear(next_x, self.player.pos_y):
+        x_clear = self.position_is_clear(next_x, self.player.pos_y)
+        if x_clear:
             self.player.pos_x = next_x
         else:
             self.player.move_vector.x = 0.0
+            self.player.move_vector.y *= HIT_SPEED_FACTOR
 
         next_y = self.player.pos_y + self.player.move_vector.y * frametime
         if self.position_is_clear(self.player.pos_x, next_y):
             self.player.pos_y = next_y
         else:
             self.player.move_vector.y = 0.0
+            self.player.move_vector.x *= HIT_SPEED_FACTOR
+
+        # Recover northward motion only when stopped or blocked by a side wall
+        if (not x_clear or self.player.move_vector.length < 1e-6) and self.player.move_vector.y < FORWARD_SPEED:
+            self.player.move_vector.y = FORWARD_SPEED
 
     def position_is_clear(self, pos_x: float, pos_y: float) -> bool:
-        """ Check if player/other entity doesnt collide with game objects """
+        """ Check if player/other entity doesnt collide with game objects or walls """
+        if any(
+            abs(pos_x - wall.pos_x) < self.player.half_x + wall.half_x
+            for wall in self.walls
+        ):
+            return False
         return not any(
             abs(pos_x - game_object.pos_x) < self.player.half_x + game_object.half_x
             and abs(pos_y - game_object.pos_y) < self.player.half_y + game_object.half_y
@@ -136,11 +194,8 @@ class MainGame:
             x, y = glfw.get_cursor_pos(self.window)
             width, height = glfw.get_window_size(self.window)
             if 0 <= x <= width and 0 <= y <= height:
-                self.on_left_click(x, y)
+                self.grappling_hook.on_left_click(self.window, x, y)
         self._left_mouse_pressed = left_pressed
-
-    def on_left_click(self, x: float, y: float) -> None:
-        print(f"click ({x}, {y})")
 
     def handle_interactions(self) -> None:
         """ Non-movement gameplay events - pickups, enemies collisions etc. """
@@ -179,9 +234,13 @@ class MainGame:
         self.render_setup()
 
         self._draw_ground(self.player.pos_y)
+        for wall in self.walls:
+            wall.pos_y = float(int(self.player.pos_y))
+            self.renderer.draw(wall, WALL_COLOR)
         for game_object in self.objects:
             self.renderer.draw(game_object, (0.20, 0.48, 0.85))
         self.renderer.draw(self.player, (1.0, 0.35, 0.08))
+        self.grappling_hook.draw()
         glfw.swap_buffers(self.window)
 
     @staticmethod
