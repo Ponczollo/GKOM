@@ -21,6 +21,7 @@ class BaseEntity:
         model: Model | None = None,
         half_x: float = 0.5,
         half_y: float = 0.5,
+        model_rotation: float = 0.0,
     ) -> None:
         self.pos_x = pos_x
         self.pos_y = pos_y
@@ -29,6 +30,16 @@ class BaseEntity:
         self.half_y = half_y
         self.move_vector = move_vector or Vector2(0.0, 0.0)
         self.model = model
+        self._model_rotation = model_rotation
+
+    @property
+    def model_rotation(self) -> float:
+        """Z-axis rotation in degrees for rendering the entity's model."""
+        return self._model_rotation
+
+    @model_rotation.setter
+    def model_rotation(self, angle: float) -> None:
+        self._model_rotation = angle
 
     def move(self, frametime: float) -> None:
         self.pos_x += self.move_vector.x * frametime

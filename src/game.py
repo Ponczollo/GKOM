@@ -1,6 +1,8 @@
 """Main game loop and OpenGL scene setup."""
 
 import logging
+from pathlib import Path
+import random
 import signal
 import time
 
@@ -17,6 +19,7 @@ from src.utils import Vector2
 
 logger = logging.getLogger(__name__)
 
+ASSETS_DIR = Path(__file__).resolve().parent.parent / "assets"
 WIDTH, HEIGHT = 1000, 700
 FORWARD_SPEED = 3.0
 HIT_SPEED_FACTOR = 0.5
@@ -42,6 +45,7 @@ class MainGame:
     def __init__(self) -> None:
         self.window = None
         self.renderer = Renderer()
+        self.models: list[Model] = []
         self._left_mouse_pressed = False
         self._stop_requested = False
 
@@ -79,6 +83,9 @@ class MainGame:
                 logger.debug(f"Frame {frame_number} rendered in {round(render_time * 1000, 2)}ms | {1 // render_time} fps")
                 frame_number += 1
         finally:
+            for model in self.models:
+                model.delete()
+            self.models.clear()
             glfw.terminate()
 
     def initialize(self) -> None:
@@ -101,13 +108,34 @@ class MainGame:
         glfw.make_context_current(self.window)
         glfw.swap_interval(1)
         GL.glEnable(GL.GL_DEPTH_TEST)
+        GL.glEnable(GL.GL_NORMALIZE)
+        GL.glEnable(GL.GL_LIGHTING)
+        GL.glEnable(GL.GL_LIGHT0)
+        GL.glEnable(GL.GL_COLOR_MATERIAL)
+        GL.glColorMaterial(GL.GL_FRONT_AND_BACK, GL.GL_AMBIENT_AND_DIFFUSE)
+        GL.glLightfv(GL.GL_LIGHT0, GL.GL_AMBIENT, (0.35, 0.35, 0.38, 1.0))
+        GL.glLightfv(GL.GL_LIGHT0, GL.GL_DIFFUSE, (0.90, 0.88, 0.84, 1.0))
         GL.glClearColor(0.55, 0.72, 0.88, 1.0)
 
-        cube_model = Model.unit_cube()
+        player_model = Model.from_obj(
+            ASSETS_DIR / "models" / "monkey_skateboard.obj",
+            texture_path=ASSETS_DIR / "textures" / "monkey.png",
+        )
+        obstacle_model = Model.from_obj(
+            ASSETS_DIR / "models" / "car_wreck.obj",
+            texture_path=ASSETS_DIR / "textures" / "car_wreck.png",
+        )
         wall_model = Model.box(WALL_HALF_X * 2, WALL_HALF_LENGTH * 2, WALL_HEIGHT)
-        self.player = Player(move_vector=Vector2(0.0, FORWARD_SPEED), model=cube_model)
+        self.models = [player_model, obstacle_model, wall_model]
+
+        self.player = Player(move_vector=Vector2(0.0, FORWARD_SPEED), model=player_model)
         self.objects = [
-            BaseEntity(pos_x=x, pos_y=y, model=cube_model)
+            BaseEntity(
+                pos_x=x,
+                pos_y=y,
+                model=obstacle_model,
+                model_rotation=random.uniform(0.0, 360.0),
+            )
             for x, y in OBSTACLE_POSITIONS
         ]
         self.walls = [
@@ -281,6 +309,8 @@ class MainGame:
             0,
             1,
         )
+        # World-space directional sun light (w = 0.0 -> directional)
+        GL.glLightfv(GL.GL_LIGHT0, GL.GL_POSITION, (0.4, -0.6, 1.0, 0.0))
 
 
     def render(self) -> None:
@@ -292,9 +322,11 @@ class MainGame:
             wall.pos_y = float(int(self.player.pos_y))
             self.renderer.draw(wall, WALL_COLOR)
         for game_object in self.objects:
-            self.renderer.draw(game_object, (0.20, 0.48, 0.85))
-        self.renderer.draw(self.player, (1.0, 0.35, 0.08))
+            self.renderer.draw(game_object)
+        self.renderer.draw(self.player)
+        GL.glDisable(GL.GL_LIGHTING)
         self.grappling_hook.draw()
+        GL.glEnable(GL.GL_LIGHTING)
         glfw.swap_buffers(self.window)
 
     @staticmethod
@@ -303,6 +335,7 @@ class MainGame:
         Draw the visible ground patch and its world-space grid.
         TODO: Should be repllaced down the line
         """
+        GL.glDisable(GL.GL_LIGHTING)
         near_y = int(center_y) - 30
         far_y = int(center_y) + 30
         GL.glColor3f(0.28, 0.38, 0.28)
@@ -320,3 +353,4 @@ class MainGame:
             GL.glVertex3f(-30, y, 0.002)
             GL.glVertex3f(30, y, 0.002)
         GL.glEnd()
+        GL.glEnable(GL.GL_LIGHTING)
