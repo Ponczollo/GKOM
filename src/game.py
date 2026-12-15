@@ -10,10 +10,12 @@ import glfw
 from OpenGL import GL, GLU
 
 from src.base_entity import BaseEntity
+from src.environment import EnvironmentElement, RoadElement, ScrollingSurface
 from src.grappling_hook import GrapplingHook
 from src.model import Model
 from src.player import Player
 from src.renderer import Renderer
+from src.texture import Texture
 from src.utils import Vector2
 
 
@@ -33,6 +35,20 @@ WALL_HALF_X = 0.5
 WALL_HEIGHT = 1.5
 WALL_HALF_LENGTH = 30.0
 WALL_COLOR = (0.45, 0.45, 0.48)
+ROAD_WIDTH = (WALL_X - WALL_HALF_X) * 2
+ROAD_LENGTH = 70.0
+GROUND_Z = -0.02
+ROAD_ELEMENT_Z = GROUND_Z + 0.005
+ROAD_ELEMENT_COUNT = 6
+ROAD_ELEMENT_Y_SPAN = 48.0
+ROAD_ELEMENT_X_HALF_RANGE = ROAD_WIDTH / 2.0 - 1.8
+ROAD_ELEMENT_SPECS = (
+    ("crack_fork.png", 3.2),
+    ("crack_zigzag.png", 2.6),
+    ("tire_marks.png", 3.4),
+    ("oil_stain.png", 2.2),
+)
+WASTELAND_COLOR = (0.32, 0.30, 0.27)
 
 
 class MainGame:
@@ -40,12 +56,14 @@ class MainGame:
     player: Player
     objects: list[BaseEntity]
     walls: list[BaseEntity]
+    environment: list[EnvironmentElement]
     grappling_hook: GrapplingHook
 
     def __init__(self) -> None:
         self.window = None
         self.renderer = Renderer()
         self.models: list[Model] = []
+        self.environment = []
         self._left_mouse_pressed = False
         self._stop_requested = False
 
@@ -94,6 +112,7 @@ class MainGame:
 
         glfw.window_hint(glfw.CONTEXT_VERSION_MAJOR, 2)
         glfw.window_hint(glfw.CONTEXT_VERSION_MINOR, 1)
+        glfw.window_hint(glfw.SAMPLES, 4)
         self.window = glfw.create_window(
             WIDTH,
             HEIGHT,
@@ -108,6 +127,9 @@ class MainGame:
         glfw.make_context_current(self.window)
         glfw.swap_interval(1)
         GL.glEnable(GL.GL_DEPTH_TEST)
+        GL.glEnable(GL.GL_MULTISAMPLE)
+        GL.glEnable(GL.GL_BLEND)
+        GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA)
         GL.glEnable(GL.GL_NORMALIZE)
         GL.glEnable(GL.GL_LIGHTING)
         GL.glEnable(GL.GL_LIGHT0)
@@ -115,7 +137,7 @@ class MainGame:
         GL.glColorMaterial(GL.GL_FRONT_AND_BACK, GL.GL_AMBIENT_AND_DIFFUSE)
         GL.glLightfv(GL.GL_LIGHT0, GL.GL_AMBIENT, (0.35, 0.35, 0.38, 1.0))
         GL.glLightfv(GL.GL_LIGHT0, GL.GL_DIFFUSE, (0.90, 0.88, 0.84, 1.0))
-        GL.glClearColor(0.55, 0.72, 0.88, 1.0)
+        GL.glClearColor(*WASTELAND_COLOR, 1.0)
 
         player_model = Model.from_obj(
             ASSETS_DIR / "models" / "monkey_skateboard.obj",
@@ -125,10 +147,57 @@ class MainGame:
             ASSETS_DIR / "models" / "car_wreck.obj",
             texture_path=ASSETS_DIR / "textures" / "car_wreck.png",
         )
-        wall_model = Model.box(WALL_HALF_X * 2, WALL_HALF_LENGTH * 2, WALL_HEIGHT)
-        self.models = [player_model, obstacle_model, wall_model]
+        wall_model = Model.box(
+            WALL_HALF_X * 2,
+            WALL_HALF_LENGTH * 2,
+            WALL_HEIGHT,
+            color=WALL_COLOR,
+        )
+        street_texture = Texture.from_file(ASSETS_DIR / "textures" / "street.png", mipmaps=True)
+        road_tile_length = ROAD_WIDTH * (street_texture.height / street_texture.width)
+        road_model = Model.plane(
+            ROAD_WIDTH,
+            ROAD_LENGTH,
+            texture=street_texture,
+            lit=False,
+            tile_y=road_tile_length,
+        )
+        road_element_models = [
+            Model.plane(
+                size,
+                size,
+                texture=Texture.from_file(
+                    ASSETS_DIR / "textures" / "road_elements" / filename,
+                    mipmaps=True,
+                    clamp=True,
+                ),
+                lit=False,
+                transparent=True,
+            )
+            for filename, size in ROAD_ELEMENT_SPECS
+        ]
+        self.models = [player_model, obstacle_model, wall_model, road_model, *road_element_models]
 
         self.player = Player(move_vector=Vector2(0.0, FORWARD_SPEED), model=player_model)
+        road_element_step = ROAD_ELEMENT_Y_SPAN / ROAD_ELEMENT_COUNT
+        road_elements = [
+            RoadElement(
+                models=road_element_models,
+                x_half_range=ROAD_ELEMENT_X_HALF_RANGE,
+                y_span=ROAD_ELEMENT_Y_SPAN,
+                pos_y=-ROAD_ELEMENT_Y_SPAN / 2.0 + (i + random.uniform(0.15, 0.85)) * road_element_step,
+                pos_z=ROAD_ELEMENT_Z,
+            )
+            for i in range(ROAD_ELEMENT_COUNT)
+        ]
+        self.environment = [
+            ScrollingSurface(
+                model=road_model,
+                pos_z=GROUND_Z,
+                tile_length=road_tile_length,
+            ),
+            *road_elements,
+        ]
         self.objects = [
             BaseEntity(
                 pos_x=x,
@@ -317,10 +386,12 @@ class MainGame:
         """ Single frame render """
         self.render_setup()
 
-        self._draw_ground(self.player.pos_y)
+        for element in self.environment:
+            element.update(self.player.pos_y)
+            self.renderer.draw(element)
         for wall in self.walls:
-            wall.pos_y = float(int(self.player.pos_y))
-            self.renderer.draw(wall, WALL_COLOR)
+            wall.pos_y = self.player.pos_y
+            self.renderer.draw(wall)
         for game_object in self.objects:
             self.renderer.draw(game_object)
         self.renderer.draw(self.player)
@@ -328,29 +399,3 @@ class MainGame:
         self.grappling_hook.draw()
         GL.glEnable(GL.GL_LIGHTING)
         glfw.swap_buffers(self.window)
-
-    @staticmethod
-    def _draw_ground(center_y: float) -> None:
-        """
-        Draw the visible ground patch and its world-space grid.
-        TODO: Should be repllaced down the line
-        """
-        GL.glDisable(GL.GL_LIGHTING)
-        near_y = int(center_y) - 30
-        far_y = int(center_y) + 30
-        GL.glColor3f(0.28, 0.38, 0.28)
-        GL.glBegin(GL.GL_QUADS)
-        for vertex in [(-30, near_y, 0), (-30, far_y, 0), (30, far_y, 0), (30, near_y, 0)]:
-            GL.glVertex3f(*vertex)
-        GL.glEnd()
-
-        GL.glColor3f(0.5, 0.5, 0.5)
-        GL.glBegin(GL.GL_LINES)
-        for x in range(-30, 31):
-            GL.glVertex3f(x, near_y, 0.002)
-            GL.glVertex3f(x, far_y, 0.002)
-        for y in range(near_y, far_y + 1):
-            GL.glVertex3f(-30, y, 0.002)
-            GL.glVertex3f(30, y, 0.002)
-        GL.glEnd()
-        GL.glEnable(GL.GL_LIGHTING)
