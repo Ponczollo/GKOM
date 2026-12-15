@@ -222,17 +222,52 @@ class Mesh:
         return cls(np.array(data, dtype=np.float32))
 
     @classmethod
+    def plane(
+        cls,
+        size_x: float,
+        size_y: float,
+        *,
+        tile_x: float | None = None,
+        tile_y: float | None = None,
+    ) -> Mesh:
+        """Return a horizontal plane mesh centred on X/Y at Z = 0, facing +Z."""
+        hx = size_x / 2.0
+        hy = size_y / 2.0
+        u0, u1 = (-hx / tile_x, hx / tile_x) if tile_x else (0.0, 1.0)
+        v0, v1 = (-hy / tile_y, hy / tile_y) if tile_y else (0.0, 1.0)
+        corners = (
+            (-hx, -hy, 0.0, 0.0, 0.0, 1.0, u0, v0),
+            (hx, -hy, 0.0, 0.0, 0.0, 1.0, u1, v0),
+            (hx, hy, 0.0, 0.0, 0.0, 1.0, u1, v1),
+            (-hx, hy, 0.0, 0.0, 0.0, 1.0, u0, v1),
+        )
+        data: list[float] = []
+        for idx in (0, 1, 2, 0, 2, 3):
+            data.extend(corners[idx])
+        return cls(np.array(data, dtype=np.float32))
+
+    @classmethod
     def unit_cube(cls) -> Mesh:
         """Return a 1x1x1 cube mesh centred on X/Y with its base at Z = 0."""
         return cls.box(1.0, 1.0, 1.0)
 
 
 class Model:
-    """Renderable 3D model combining a Mesh (geometry) and an optional Texture."""
+    """Renderable 3D model combining a Mesh (geometry) and material properties."""
 
-    def __init__(self, mesh: Mesh, texture: Texture | None = None) -> None:
+    def __init__(
+        self,
+        mesh: Mesh,
+        texture: Texture | None = None,
+        color: tuple[float, float, float] = (1.0, 1.0, 1.0),
+        lit: bool = True,
+        transparent: bool = False,
+    ) -> None:
         self.mesh = mesh
         self.texture = texture
+        self.color = color
+        self.lit = lit
+        self.transparent = transparent
 
     @classmethod
     def from_obj(
@@ -241,6 +276,9 @@ class Model:
         texture_path: str | Path | None = None,
         *,
         texture: Texture | None = None,
+        color: tuple[float, float, float] = (1.0, 1.0, 1.0),
+        lit: bool = True,
+        transparent: bool = False,
         scale: float = 1.0,
         y_up: bool = False,
         center_xy: bool = False,
@@ -257,7 +295,7 @@ class Model:
         resolved_texture = texture
         if resolved_texture is None and texture_path is not None:
             resolved_texture = Texture.from_file(texture_path)
-        return cls(mesh=mesh, texture=resolved_texture)
+        return cls(mesh=mesh, texture=resolved_texture, color=color, lit=lit, transparent=transparent)
 
     @classmethod
     def box(
@@ -266,14 +304,53 @@ class Model:
         size_y: float,
         size_z: float,
         texture: Texture | None = None,
+        *,
+        color: tuple[float, float, float] = (1.0, 1.0, 1.0),
+        lit: bool = True,
+        transparent: bool = False,
     ) -> Model:
         """Return a box Model centred on X/Y with its base at Z = 0."""
-        return cls(mesh=Mesh.box(size_x, size_y, size_z), texture=texture)
+        return cls(
+            mesh=Mesh.box(size_x, size_y, size_z),
+            texture=texture,
+            color=color,
+            lit=lit,
+            transparent=transparent,
+        )
 
     @classmethod
-    def unit_cube(cls, texture: Texture | None = None) -> Model:
+    def plane(
+        cls,
+        size_x: float,
+        size_y: float,
+        *,
+        texture: Texture | None = None,
+        color: tuple[float, float, float] = (1.0, 1.0, 1.0),
+        lit: bool = True,
+        transparent: bool = False,
+        tile_x: float | None = None,
+        tile_y: float | None = None,
+    ) -> Model:
+        """Return a horizontal plane Model centred on X/Y at Z = 0, facing +Z."""
+        return cls(
+            mesh=Mesh.plane(size_x, size_y, tile_x=tile_x, tile_y=tile_y),
+            texture=texture,
+            color=color,
+            lit=lit,
+            transparent=transparent,
+        )
+
+    @classmethod
+    def unit_cube(
+        cls,
+        texture: Texture | None = None,
+        *,
+        color: tuple[float, float, float] = (1.0, 1.0, 1.0),
+        lit: bool = True,
+        transparent: bool = False,
+    ) -> Model:
         """Return a unit cube Model centred on X/Y with its base at Z = 0."""
-        return cls.box(1.0, 1.0, 1.0, texture=texture)
+        return cls.box(1.0, 1.0, 1.0, texture=texture, color=color, lit=lit, transparent=transparent)
 
     def delete(self) -> None:
         """Release GPU resources owned by this model."""
