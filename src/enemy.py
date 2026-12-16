@@ -14,6 +14,7 @@ class Enemy(Interactable):
 
     MIN_DEFEAT_VELOCITY: float = 4.0
     DAMAGE_PERCENT: float = 10.0
+    HIT_VELOCITY_LOSS_FACTOR: float = 0.1
     HALF_X: float = 0.5
     HALF_Y: float = 0.5
     HEIGHT: float = 1.0
@@ -59,6 +60,14 @@ class Enemy(Interactable):
             self.on_defeat(game)
         else:
             self.on_player_damage(game)
+        self._apply_velocity_loss(game)
+
+    def _apply_velocity_loss(self, game: MainGame) -> None:
+        current_speed = game.player.move_vector.length
+        if current_speed <= 1e-6:
+            return
+        velocity_loss = self.min_defeat_velocity * self.HIT_VELOCITY_LOSS_FACTOR
+        game.player.move_vector.length = max(0.0, current_speed - velocity_loss)
 
     def on_defeat(self, game: MainGame) -> None:
         print(
@@ -77,6 +86,8 @@ class Enemy(Interactable):
 
 class SmallEnemy(Enemy):
 
+    MODEL_PATH = "zombie_small.obj"
+    TEXTURE_PATH = "zombie_small.png"
     MIN_DEFEAT_VELOCITY = 4.2
     DAMAGE_PERCENT = 5.0
     HALF_X = 0.35
@@ -87,6 +98,8 @@ class SmallEnemy(Enemy):
 
 class BaseEnemy(Enemy):
 
+    MODEL_PATH = "zombie_base.obj"
+    TEXTURE_PATH = "zombie_base.png"
     MIN_DEFEAT_VELOCITY = 5.3
     DAMAGE_PERCENT = 10.0
     HALF_X = 0.5
@@ -97,6 +110,8 @@ class BaseEnemy(Enemy):
 
 class LargeEnemy(Enemy):
 
+    MODEL_PATH = "zombie_large.obj"
+    TEXTURE_PATH = "zombie_large.png"
     MIN_DEFEAT_VELOCITY = 6.2
     DAMAGE_PERCENT = 20.0
     HALF_X = 0.7
