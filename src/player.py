@@ -14,8 +14,20 @@ class Player(BaseEntity):
         pos_z: float = 0.0,
         move_vector: Vector2 | None = None,
         model: Model | None = None,
+        max_health: float = 100.0,
+        health: float | None = None,
     ) -> None:
         super().__init__(pos_x, pos_y, pos_z, move_vector, model)
+        self.max_health = max_health
+        self.health = max_health if health is None else health
+
+    def take_damage(self, amount: float) -> None:
+        self.health = max(0.0, self.health - amount)
+
+    def take_damage_percent(self, percent: float) -> float:
+        damage = self.max_health * (percent / 100.0)
+        self.take_damage(damage)
+        return damage
 
     @property
     def model_rotation(self) -> float:

@@ -10,8 +10,11 @@ import glfw
 from OpenGL import GL, GLU
 
 from src.base_entity import BaseEntity
+from src.enemy import BaseEnemy, LargeEnemy, SmallEnemy
 from src.environment import EnvironmentElement, RoadElement, ScrollingSurface
 from src.grappling_hook import GrapplingHook
+from src.interactable import Interactable
+from src.interactable_spawner import InteractableSpawner
 from src.model import Model
 from src.player import Player
 from src.renderer import Renderer
@@ -42,6 +45,7 @@ ROAD_ELEMENT_Z = GROUND_Z + 0.005
 ROAD_ELEMENT_COUNT = 6
 ROAD_ELEMENT_Y_SPAN = 48.0
 ROAD_ELEMENT_X_HALF_RANGE = ROAD_WIDTH / 2.0 - 1.8
+INTERACTABLE_X_HALF_RANGE = ROAD_WIDTH / 2.0 - 1.5
 ROAD_ELEMENT_SPECS = (
     ("crack_fork.png", 3.2),
     ("crack_zigzag.png", 2.6),
@@ -49,6 +53,7 @@ ROAD_ELEMENT_SPECS = (
     ("oil_stain.png", 2.2),
 )
 WASTELAND_COLOR = (0.32, 0.30, 0.27)
+GAME_OVER_DELAY = 1.0
 
 
 class MainGame:
@@ -57,6 +62,8 @@ class MainGame:
     objects: list[BaseEntity]
     walls: list[BaseEntity]
     environment: list[EnvironmentElement]
+    interactables: list[Interactable]
+    interactable_spawner: InteractableSpawner
     grappling_hook: GrapplingHook
 
     def __init__(self) -> None:
@@ -64,8 +71,10 @@ class MainGame:
         self.renderer = Renderer()
         self.models: list[Model] = []
         self.environment = []
+        self.interactables = []
         self._left_mouse_pressed = False
         self._stop_requested = False
+        self._game_over_timer: float | None = None
 
     def _handle_stop_signal(self, signum: int, frame: object) -> None:
         if self._stop_requested:
@@ -91,14 +100,20 @@ class MainGame:
                 previous_time = now
 
                 glfw.poll_events()
-                self.handle_movement(frametime)
-                self.handle_mouse_input()
-                self.grappling_hook.update(frametime)
-                self.handle_interactions()
+                if self._game_over_timer is None:
+                    self.handle_movement(frametime)
+                    self.handle_mouse_input()
+                    self.grappling_hook.update(frametime)
+                    self.handle_interactions(frametime)
+                    self._update_game_over(frametime)
+                else:
+                    if glfw.get_key(self.window, glfw.KEY_ESCAPE) == glfw.PRESS:
+                        glfw.set_window_should_close(self.window, True)
+                    self._update_game_over(frametime)
                 render_start = time.monotonic()
                 self.render()
                 render_time = time.monotonic() - render_start
-                logger.debug(f"Frame {frame_number} rendered in {round(render_time * 1000, 2)}ms | {1 // render_time} fps")
+                # logger.debug(f"Frame {frame_number} rendered in {round(render_time * 1000, 2)}ms | {1 // render_time} fps")
                 frame_number += 1
         finally:
             for model in self.models:
@@ -176,7 +191,23 @@ class MainGame:
             )
             for filename, size in ROAD_ELEMENT_SPECS
         ]
-        self.models = [player_model, obstacle_model, wall_model, road_model, *road_element_models]
+        enemy_models = {
+            enemy_cls: Model.box(
+                enemy_cls.HALF_X * 2,
+                enemy_cls.HALF_Y * 2,
+                enemy_cls.HEIGHT,
+                color=enemy_cls.COLOR,
+            )
+            for enemy_cls in (SmallEnemy, BaseEnemy, LargeEnemy)
+        }
+        self.models = [
+            player_model,
+            obstacle_model,
+            wall_model,
+            road_model,
+            *road_element_models,
+            *enemy_models.values(),
+        ]
 
         self.player = Player(move_vector=Vector2(0.0, FORWARD_SPEED), model=player_model)
         road_element_step = ROAD_ELEMENT_Y_SPAN / ROAD_ELEMENT_COUNT
@@ -211,11 +242,21 @@ class MainGame:
             BaseEntity(pos_x=-WALL_X, pos_y=0.0, model=wall_model, half_x=WALL_HALF_X, half_y=WALL_HALF_LENGTH),
             BaseEntity(pos_x=WALL_X, pos_y=0.0, model=wall_model, half_x=WALL_HALF_X, half_y=WALL_HALF_LENGTH),
         ]
+        self.interactables = []
+        self.interactable_spawner = InteractableSpawner(
+            x_half_range=INTERACTABLE_X_HALF_RANGE,
+        )
+        for enemy_cls, enemy_model in enemy_models.items():
+            self.interactable_spawner.register(
+                lambda x, y, cls=enemy_cls, model=enemy_model: cls(pos_x=x, pos_y=y, model=model),
+                weight=1.0,
+            )
         self.grappling_hook = GrapplingHook(
             player=self.player,
             objects=self.objects,
             walls=self.walls,
         )
+        self._game_over_timer = None
         self.render_setup()
 
     def handle_movement(self, frametime: float) -> None:
@@ -238,7 +279,11 @@ class MainGame:
             self.player.pos_x = 0.0
             self.player.pos_y = 0.0
             self.player.move_vector = Vector2(0.0, FORWARD_SPEED)
+            self.player.health = self.player.max_health
+            self._game_over_timer = None
             self.grappling_hook.reset()
+            self.interactables.clear()
+            self.interactable_spawner.reset(self.player.pos_y)
 
     def movement_calculation(self, frametime: float) -> None:
         swing_step = self.grappling_hook.compute_swing_step(frametime)
@@ -358,9 +403,31 @@ class MainGame:
                 self.grappling_hook.on_left_click(self.window, x, y)
         self._left_mouse_pressed = left_pressed
 
-    def handle_interactions(self) -> None:
-        """ Non-movement gameplay events - pickups, enemies collisions etc. """
-        ...
+    def _update_game_over(self, frametime: float) -> bool:
+        if self._game_over_timer is None:
+            if self.player.health <= 0.0:
+                self._game_over_timer = GAME_OVER_DELAY
+                self.grappling_hook.reset()
+                print("Game over!")
+                return True
+            return False
+
+        self._game_over_timer -= frametime
+        if self._game_over_timer <= 0.0 and self.window is not None:
+            glfw.set_window_should_close(self.window, True)
+        return True
+
+    def handle_interactions(self, frametime: float) -> None:
+        self.interactable_spawner.update(
+            self.player.pos_y,
+            self.interactables,
+            is_position_valid=self.position_is_clear,
+        )
+        for interactable in self.interactables:
+            if interactable.active:
+                interactable.update(frametime, self)
+                interactable.check_interaction(self)
+        self.interactables[:] = [item for item in self.interactables if item.active]
 
     def render_setup(self) -> None:
         
@@ -404,6 +471,9 @@ class MainGame:
             self.renderer.draw(wall)
         for game_object in self.objects:
             self.renderer.draw(game_object)
+        for interactable in self.interactables:
+            if interactable.active:
+                self.renderer.draw(interactable)
         self.renderer.draw(self.player)
         GL.glDisable(GL.GL_LIGHTING)
         self.grappling_hook.draw()
