@@ -1,7 +1,7 @@
 """Grappling hook input callback, raycasting, state, and rendering."""
 
 import logging
-from math import copysign, cos, hypot, inf, sin
+from math import cos, hypot, inf, sin
 
 import glfw
 from OpenGL import GL, GLU
@@ -164,8 +164,10 @@ class GrapplingHook:
         self.active = False
         self.attached = False
         self.swinging = False
+        self.returning = False
         self.attached_entity: BaseEntity | None = None
         self.rope_length = 0.0
+        self._swing_dir = 0.0
         self.target: tuple[float, float] | None = None
         self.tip_x = 0.0
         self.tip_y = 0.0
@@ -302,7 +304,9 @@ class GrapplingHook:
         self.tip_y = oy
         self.attached = False
         self.swinging = False
+        self.returning = False
         self.rope_length = 0.0
+        self._swing_dir = 0.0
         self.active = True
 
         logger.debug(
@@ -311,8 +315,23 @@ class GrapplingHook:
         )
 
     def update(self, frametime: float) -> None:
-        """Advance the hook tip until it reaches the clicked point or sticks to an object."""
-        if not self.active or self._current_length >= self._target_length:
+        """Advance the hook tip until it hits a target, or retract it back to the player."""
+        if not self.active:
+            return
+
+        if self.returning:
+            dx = self.player.pos_x - self.tip_x
+            dy = self.player.pos_y - self.tip_y
+            dist = hypot(dx, dy)
+            step = self.speed * frametime
+            if dist <= step or dist < 1e-6:
+                self.reset()
+            else:
+                self.tip_x += (dx / dist) * step
+                self.tip_y += (dy / dist) * step
+            return
+
+        if self._current_length >= self._target_length:
             return
 
         self._current_length = min(
@@ -329,6 +348,8 @@ class GrapplingHook:
                     self.player.pos_x - self.tip_x,
                     self.player.pos_y - self.tip_y,
                 )
+            else:
+                self.returning = True
         else:
             self.tip_x = self._origin_x + self._dir_x * self._current_length
             self.tip_y = self._origin_y + self._dir_y * self._current_length
@@ -349,28 +370,29 @@ class GrapplingHook:
 
         vx = self.player.move_vector.x
         vy = self.player.move_vector.y
+        ux = rx / dist
+        uy = ry / dist
 
         if not self.swinging:
             if vx * rx + vy * ry < 0.0:
                 return None
             self.swinging = True
             self.rope_length = dist
+            if abs(ux) > 1e-6:
+                self._swing_dir = 1.0 if ux > 0.0 else -1.0
+            else:
+                v_tan = vx * (-uy) + vy * ux
+                self._swing_dir = 1.0 if v_tan >= 0.0 else -1.0
 
         if self.rope_length < 1e-6:
             return None
 
-        ux = rx / dist
-        uy = ry / dist
-
-        tx = -uy
-        ty = ux
-        v_tan = vx * tx + vy * ty
         speed = hypot(vx, vy)
-        if speed < 1e-6 or abs(v_tan) < 1e-6:
+        if speed < 1e-6:
             return None
 
         boosted_speed = min(MAX_SWING_SPEED, speed + SWING_ACCEL * frametime)
-        swing_speed = copysign(boosted_speed, v_tan)
+        swing_speed = self._swing_dir * boosted_speed
         d_theta = (swing_speed / self.rope_length) * frametime
         cos_d = cos(d_theta)
         sin_d = sin(d_theta)
@@ -384,14 +406,18 @@ class GrapplingHook:
         new_ty = new_ux
         next_vx = swing_speed * new_tx
         next_vy = swing_speed * new_ty
+        if next_vy < 0.0:
+            return None
         return next_x, next_y, next_vx, next_vy
 
     def reset(self) -> None:
         self.active = False
         self.attached = False
         self.swinging = False
+        self.returning = False
         self.attached_entity = None
         self.rope_length = 0.0
+        self._swing_dir = 0.0
         self.target = None
 
     def draw(self) -> None:
