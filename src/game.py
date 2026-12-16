@@ -250,6 +250,7 @@ class MainGame:
                 self.player.move_vector.x = next_vx
                 self.player.move_vector.y = next_vy
                 return
+            self.grappling_hook.reset()
 
         next_x = self.player.pos_x + self.player.move_vector.x * frametime
         x_clear = self.position_is_clear(next_x, self.player.pos_y)
@@ -260,11 +261,15 @@ class MainGame:
             self.player.move_vector.y *= HIT_SPEED_FACTOR
 
         next_y = self.player.pos_y + self.player.move_vector.y * frametime
-        if self.position_is_clear(self.player.pos_x, next_y):
+        y_clear = self.position_is_clear(self.player.pos_x, next_y)
+        if y_clear:
             self.player.pos_y = next_y
         else:
             self.player.move_vector.y = 0.0
             self.player.move_vector.x *= HIT_SPEED_FACTOR
+
+        if not x_clear or not y_clear:
+            self.grappling_hook.reset()
 
         # Recover northward motion only when stopped or blocked by a side wall
         if (not x_clear or self.player.move_vector.length < 1e-6) and self.player.move_vector.y < FORWARD_SPEED:
@@ -304,6 +309,7 @@ class MainGame:
                 self.player.move_vector.x = next_vx
                 self.player.move_vector.y = next_vy
                 return
+            self.grappling_hook.reset()
 
         next_x = self.player.pos_x + self.player.move_vector.x * frametime
         x_clear = self.position_is_clear(next_x, self.player.pos_y)
@@ -314,11 +320,15 @@ class MainGame:
             self.player.move_vector.y *= HIT_SPEED_FACTOR
 
         next_y = self.player.pos_y + self.player.move_vector.y * frametime
-        if self.position_is_clear(self.player.pos_x, next_y):
+        y_clear = self.position_is_clear(self.player.pos_x, next_y)
+        if y_clear:
             self.player.pos_y = next_y
         else:
             self.player.move_vector.y = 0.0
             self.player.move_vector.x *= HIT_SPEED_FACTOR
+
+        if not x_clear or not y_clear:
+            self.grappling_hook.reset()
 
         # Recover northward motion only when stopped or blocked by a side wall
         if (not x_clear or self.player.move_vector.length < 1e-6) and self.player.move_vector.y < FORWARD_SPEED:
