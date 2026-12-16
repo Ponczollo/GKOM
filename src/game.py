@@ -192,12 +192,7 @@ class MainGame:
             for filename, size in ROAD_ELEMENT_SPECS
         ]
         enemy_models = {
-            enemy_cls: Model.box(
-                enemy_cls.HALF_X * 2,
-                enemy_cls.HALF_Y * 2,
-                enemy_cls.HEIGHT,
-                color=enemy_cls.COLOR,
-            )
+            enemy_cls: enemy_cls.create_model(ASSETS_DIR)
             for enemy_cls in (SmallEnemy, BaseEnemy, LargeEnemy)
         }
         self.models = [
@@ -245,6 +240,9 @@ class MainGame:
         self.interactables = []
         self.interactable_spawner = InteractableSpawner(
             x_half_range=INTERACTABLE_X_HALF_RANGE,
+            min_y_spacing=2.5,
+            max_y_spacing=5.0,
+            first_spawn_offset=4.0,
         )
         for enemy_cls, enemy_model in enemy_models.items():
             self.interactable_spawner.register(
