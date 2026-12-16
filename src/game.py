@@ -11,11 +11,13 @@ from OpenGL import GL, GLU
 
 from src.base_entity import BaseEntity
 from src.environment import EnvironmentElement, RoadElement, ScrollingSurface
+from src.game_state import GameState
 from src.grappling_hook import GrapplingHook
 from src.model import Model
 from src.player import Player
 from src.renderer import Renderer
 from src.texture import Texture
+from src.ui import HUD, UIRenderer
 from src.utils import Vector2
 
 
@@ -62,6 +64,9 @@ class MainGame:
     def __init__(self) -> None:
         self.window = None
         self.renderer = Renderer()
+        self.ui_renderer = UIRenderer()
+        self.hud: HUD | None = None
+        self.game_state: GameState = GameState()
         self.models: list[Model] = []
         self.environment = []
         self._left_mouse_pressed = False
@@ -95,12 +100,17 @@ class MainGame:
                 self.handle_mouse_input()
                 self.grappling_hook.update(frametime)
                 self.handle_interactions()
+                self.update_game_state(frametime)
                 render_start = time.monotonic()
                 self.render()
                 render_time = time.monotonic() - render_start
                 logger.debug(f"Frame {frame_number} rendered in {round(render_time * 1000, 2)}ms | {1 // render_time} fps")
                 frame_number += 1
         finally:
+            if self.hud is not None:
+                self.hud.delete()
+                self.hud = None
+            self.ui_renderer.delete()
             for model in self.models:
                 model.delete()
             self.models.clear()
@@ -216,6 +226,9 @@ class MainGame:
             objects=self.objects,
             walls=self.walls,
         )
+        self.hud = HUD(renderer=self.ui_renderer)
+        self.game_state = GameState.mock()
+        self.game_state.elapsed_time = 0.0
         self.render_setup()
 
     def handle_movement(self, frametime: float) -> None:
@@ -239,6 +252,7 @@ class MainGame:
             self.player.pos_y = 0.0
             self.player.move_vector = Vector2(0.0, FORWARD_SPEED)
             self.grappling_hook.reset()
+            self.game_state.elapsed_time = 0.0
 
     def movement_calculation(self, frametime: float) -> None:
         swing_step = self.grappling_hook.compute_swing_step(frametime)
@@ -352,6 +366,10 @@ class MainGame:
         """ Non-movement gameplay events - pickups, enemies collisions etc. """
         ...
 
+    def update_game_state(self, frametime: float) -> None:
+        """Sync live gameplay values into GameState for HUD rendering."""
+        self.game_state.elapsed_time += frametime
+
     def render_setup(self) -> None:
         
         assert self.window is not None
@@ -398,4 +416,7 @@ class MainGame:
         GL.glDisable(GL.GL_LIGHTING)
         self.grappling_hook.draw()
         GL.glEnable(GL.GL_LIGHTING)
+        if self.hud is not None and self.window is not None:
+            fb_width, fb_height = glfw.get_framebuffer_size(self.window)
+            self.hud.render(self.game_state, fb_width, fb_height)
         glfw.swap_buffers(self.window)
